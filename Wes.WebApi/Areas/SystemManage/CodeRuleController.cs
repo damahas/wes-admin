@@ -23,7 +23,7 @@ namespace Wes.WebApi.Areas.SystemManage
 
         [HttpGet]
         [Route("list")]
-        public ReturnData GetList([FromQuery] ParamData<SysCodeRuleModel> param)
+        public ReturnData GetList([FromQuery] ParamData<CodeRuleParam> param)
         {
             return _sysCodeRuleBiz.GetList(param);
         }

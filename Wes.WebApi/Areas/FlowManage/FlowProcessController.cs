@@ -4,6 +4,7 @@ using Wes.DbModel;
 using Wes.Business;
 using Wes.Utils.Model;
 using Wes.Utils.Extension;
+using Wes.ViewModel.FlowManage;
 using Microsoft.AspNetCore.Mvc;
 using System.Collections.Generic;
 
@@ -24,7 +25,7 @@ namespace Wes.WebApi.Areas.SystemManage
 
         [HttpGet]
         [Route("list")]
-        public ReturnData GetList([FromQuery] ParamData<FlowProcessModel> param)
+        public ReturnData GetList([FromQuery] ParamData<FlowProcessParam> param)
         {
             return _flowProcessBiz.GetList(param);
         }
@@ -64,7 +65,7 @@ namespace Wes.WebApi.Areas.SystemManage
 
         [HttpGet]
         [Route("version/list")]
-        public ReturnData GetVersionList([FromQuery] ParamData<FlowProcessVersionModel> param)
+        public ReturnData GetVersionList([FromQuery] ParamData<FlowProcessVersionParam> param)
         {
             return _flowProcessBiz.GetVersionList(param);
         }
