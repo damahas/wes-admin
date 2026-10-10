@@ -30,6 +30,8 @@ export default {
     tokensProbe: 'Input measured (probe request), output estimated locally',
     tokensEstimated: 'Estimated locally (model did not report token usage)',
     elapsed: 'Elapsed',
+    clarifyTitle: 'Please confirm what you need',
+    clarifyOther: 'None of these, let me type it',
     noProvider: 'No models available',
     deleteFailed: 'Failed to delete, please retry'
   },
@@ -48,6 +50,7 @@ export default {
     displayNameTip: 'Display name for the UI only, e.g. "Qwen Plus"; requests use the model ID, so changing it does not affect API calls',
     baseUrl: 'Base URL',
     maxContext: 'Max Context',
+    maxContextUnset: 'Not set (default 32K)',
     sort: 'Sort',
     default: 'Default',
     defaultModel: 'Default Model',

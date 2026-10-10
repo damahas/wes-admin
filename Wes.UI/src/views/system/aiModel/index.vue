@@ -284,7 +284,7 @@ const form = ref({
   modelId: "",
   displayName: "",
   baseUrl: "",
-  maxContext: 128000,
+  maxContext: 0,
   apiKey: "",
   capabilityKeys: [...DEFAULT_KEYS],
   isDefault: false,
@@ -335,9 +335,9 @@ function extraCaps(keys) {
   return (keys || []).filter((k) => !TEXT_CAPS.includes(k));
 }
 
-// 上下文格式化：65536 → 64K，未设置 → -
+// 上下文格式化：65536 → 64K；未设置（0）时显示实际会走到的兜底值，避免列表与后端行为不一致
 function fmtContext(v) {
-  if (!v || v <= 0) return "-";
+  if (!v || v <= 0) return t('aiModel.maxContextUnset');
   return v % 1024 === 0 ? `${v / 1024}K` : String(v);
 }
 
@@ -408,7 +408,7 @@ function handleAdd() {
     modelId: "",
     displayName: "",
     baseUrl: "",
-    maxContext: 128000,
+    maxContext: 0,
     apiKey: "",
     capabilityKeys: [...DEFAULT_KEYS],
     isDefault: false,

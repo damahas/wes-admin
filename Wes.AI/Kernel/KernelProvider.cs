@@ -22,16 +22,65 @@ namespace Wes.AI.Kernel;
 /// </summary>
 public class KernelProvider
 {
+    /// <summary>
+    /// ai_model 配置版本自检间隔。
+    /// 多实例部署时，改配置的那个实例能直接 Invalidate()，其它实例感知不到，
+    /// 靠这里定期比对配置指纹补齐，最迟该间隔内全部实例自动刷新，无需重启。
+    /// </summary>
+    private static readonly TimeSpan ConfigVersionInterval = TimeSpan.FromSeconds(5);
+
     private readonly ISqlSugarClient _db;
     private readonly ILoggerFactory _loggerFactory;
     private readonly IServiceProvider _services;
+    private readonly ILogger<KernelProvider> _logger;
     private readonly ConcurrentDictionary<string, SKKernel> _kernels = new();
+
+    /// <summary>最近一次读到的配置指纹（行数 + 最后更新时间）</summary>
+    private string _configVersion = "";
+
+    /// <summary>下次自检时间，用于节流，避免每次请求都查库</summary>
+    private DateTime _nextVersionCheckAt = DateTime.MinValue;
 
     public KernelProvider(ISqlSugarClient db, ILoggerFactory loggerFactory, IServiceProvider services)
     {
         _db = db;
         _loggerFactory = loggerFactory;
         _services = services;
+        _logger = loggerFactory.CreateLogger<KernelProvider>();
+    }
+
+    /// <summary>
+    /// 感知 ai_model 配置变化：每隔 ConfigVersionInterval 做一次轻量聚合查询，
+    /// 指纹变化即清空 Kernel 缓存。覆盖两种 Invalidate() 管不到的场景：
+    /// ① 多实例部署时其它实例改了配置；② 有人绕过接口直接改数据库。
+    /// </summary>
+    private void EnsureFreshConfig()
+    {
+        var now = DateTime.Now;
+        if (now < _nextVersionCheckAt) return;
+
+        string version;
+        try
+        {
+            // 行数覆盖增删，最后更新时间覆盖改配置；两者组合足以表达「配置变了」
+            var count = _db.Queryable<AiModelEntity>().Count();
+            var maxAt = _db.Queryable<AiModelEntity>().Max(m => m.UpdatedAt);
+            version = $"{count}|{maxAt}";
+        }
+        catch (Exception ex)
+        {
+            // 探测失败时维持现状：宁可继续用旧缓存，也不能把可用的 Kernel 清掉
+            _logger.LogWarning(ex, "检查 ai_model 配置版本失败，继续使用现有 Kernel 缓存");
+            _nextVersionCheckAt = now.Add(ConfigVersionInterval);
+            return;
+        }
+
+        _nextVersionCheckAt = now.Add(ConfigVersionInterval);
+        if (version == _configVersion) return;
+
+        _configVersion = version;
+        _kernels.Clear();
+        _logger.LogInformation("检测到 ai_model 配置变更（版本 {Version}），已清空 Kernel 缓存", version);
     }
 
     /// <summary>
@@ -40,6 +89,7 @@ public class KernelProvider
     /// </summary>
     public SKKernel GetKernel(string? providerName = null, string? agentType = null)
     {
+        EnsureFreshConfig();
         var name = ResolveProviderName(providerName);
         var key = string.IsNullOrEmpty(agentType) ? name : $"{name}:{agentType}";
         return _kernels.GetOrAdd(key, _ => BuildKernel(name, agentType));
@@ -89,6 +139,7 @@ public class KernelProvider
     /// </summary>
     public AiModelEntity GetProviderConfig(string? providerName = null)
     {
+        EnsureFreshConfig();
         var name = ResolveProviderName(providerName);
         // 优先取已配置 ApiKey 的行，避免默认行密钥为空导致调用 401
         var row = _db.Queryable<AiModelEntity>()
@@ -107,6 +158,7 @@ public class KernelProvider
     /// </summary>
     public string GetModelId(string? providerName = null, string? modelOverride = null)
     {
+        EnsureFreshConfig();
         if (!string.IsNullOrWhiteSpace(modelOverride))
             return modelOverride;
 
@@ -132,6 +184,7 @@ public class KernelProvider
     /// </summary>
     public List<ProviderInfo> GetProviderList()
     {
+        EnsureFreshConfig();
         // 仅返回已配置 ApiKey 的提供商，未配置密钥的模型对前端不可用
         var rows = _db.Queryable<AiModelEntity>()
             .Where(m => !string.IsNullOrEmpty(m.ApiKey))
@@ -169,6 +222,7 @@ public class KernelProvider
     public List<ModelInfo> GetModelList(string? provider, string? modelType = null,
         AiModelCapability require = AiModelCapability.None)
     {
+        EnsureFreshConfig();
         var type = string.IsNullOrWhiteSpace(modelType) ? null : AiModelType.Normalize(modelType);
 
         // 仅返回已配置 ApiKey 的模型，未配置密钥的模型对前端不可用
@@ -208,6 +262,7 @@ public class KernelProvider
     /// </summary>
     public int GetContextLimit(string? providerName, string? modelId)
     {
+        EnsureFreshConfig();
         var name = ResolveProviderName(providerName);
         var query = _db.Queryable<AiModelEntity>().Where(m => m.Provider == name);
 

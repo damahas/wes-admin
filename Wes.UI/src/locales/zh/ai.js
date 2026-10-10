@@ -30,6 +30,8 @@ export default {
     tokensProbe: '输入为实测值（探测请求），输出为本地估算',
     tokensEstimated: '本地估算值（模型未返回 token 用量）',
     elapsed: '耗时',
+    clarifyTitle: '请确认你的需求',
+    clarifyOther: '都不符合，我自己说',
     noProvider: '暂无可用模型',
     deleteFailed: '删除失败，请重试'
   },
@@ -48,6 +50,7 @@ export default {
     displayNameTip: '仅用于页面展示的模型名称，如「通义千问 Plus」；接口调用只认「模型 ID」，改这里不影响请求',
     baseUrl: '接口地址',
     maxContext: '最大上下文',
+    maxContextUnset: '未设置（默认 32K）',
     sort: '排序',
     default: '默认项',
     defaultModel: '默认模型',

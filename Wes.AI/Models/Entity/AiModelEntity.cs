@@ -58,7 +58,7 @@ public class AiModelEntity
     /// 用于上下文压缩预算与前端「上下文占用」展示；小于等于 0 时回退为默认值。
     /// </summary>
     [SugarColumn(ColumnName = "max_context", ColumnDescription = "最大上下文窗口（token）")]
-    public int MaxContext { get; set; } = 128000;
+    public int MaxContext { get; set; } = 0;
 
     /// <summary>
     /// 能力位掩码（见 AiModelCapability）：输入模态 + 输出模态 + 附加能力。

@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.SemanticKernel;
 using SqlSugar;
+using System.Text.RegularExpressions;
 
 namespace Wes.AI.Plugins;
 
@@ -38,8 +39,9 @@ public class SqlPlugin
         if (string.IsNullOrWhiteSpace(sql))
             return "错误：SQL 为空。";
 
-        if (!IsReadOnly(sql))
-            return "错误：仅允许执行只读查询（SELECT / WITH），已拒绝写操作或 DDL。";
+        var (ok, error) = ValidateReadOnly(sql);
+        if (!ok)
+            return error!;
 
         _logger.LogInformation("SqlPlugin.ExecuteSql: {Sql}", sql);
 
@@ -90,14 +92,65 @@ public class SqlPlugin
     }
 
     /// <summary>
-    /// 仅允许以 SELECT / WITH 开头的只读语句
+    /// 只读校验：剥离注释 → 禁止多语句 → 禁止写操作/DDL 关键字 → 首词必须是 SELECT / WITH。
+    /// 返回 (是否通过, 拒绝原因)。
     /// </summary>
-    private static bool IsReadOnly(string sql)
+    private static (bool Ok, string? Error) ValidateReadOnly(string sql)
     {
-        var s = sql.Trim().TrimEnd(';').Trim();
-        var first = s.Split(new[] { ' ', '\t', '\n', '\r', '(' }, StringSplitOptions.RemoveEmptyEntries)
+        var s = StripComments(sql).Trim();
+        if (s.Length == 0)
+            return (false, "错误：SQL 为空。");
+
+        // 禁止多语句堆叠：形如 "select 1; drop table t"，MySQL 驱动会依次执行后面的语句
+        if (s.Contains(';'))
+            return (false, "错误：不允许一次执行多条语句（SQL 中不能包含分号）。");
+
+        // 写操作 / DDL / 文件导出 / 加锁：即便写在 SELECT 之后也一并拒绝
+        if (DangerousKeyword.IsMatch(s))
+            return (false, "错误：检测到写操作或 DDL 关键字，仅允许执行 SELECT / WITH 只读查询。");
+
+        // SELECT ... INTO OUTFILE / DUMPFILE / 变量赋值（会写文件或改会话状态）
+        if (IntoTarget.IsMatch(s))
+            return (false, "错误：不允许 SELECT ... INTO（导出文件或变量赋值）。");
+
+        // 加锁读同样视为非只读
+        if (LockingRead.IsMatch(s))
+            return (false, "错误：不允许加锁查询（FOR UPDATE / LOCK IN SHARE MODE）。");
+
+        var first = s.TrimStart('(')
+            .Split(new[] { ' ', '\t', '\n', '\r', '(' }, StringSplitOptions.RemoveEmptyEntries)
             .FirstOrDefault()?.ToLowerInvariant();
-        return first is "select" or "with";
+
+        return first is "select" or "with"
+            ? (true, null)
+            : (false, "错误：仅允许执行只读查询（SELECT / WITH），已拒绝写操作或 DDL。");
+    }
+
+    /// <summary>块注释 /* */</summary>
+    private static readonly Regex BlockComment = new(@"/\*.*?\*/", RegexOptions.Singleline | RegexOptions.Compiled);
+
+    /// <summary>行注释 -- 与 MySQL 的 #</summary>
+    private static readonly Regex LineComment = new(@"(--[^\r\n]*|#[^\r\n]*)", RegexOptions.Compiled);
+
+    /// <summary>
+    /// 写操作 / DDL / 文件类危险关键字。
+    /// 用 \b 边界匹配，create_time、is_delete 这类下划线连接的列名不会误判。
+    /// </summary>
+    private static readonly Regex DangerousKeyword = new(
+        @"\b(insert|update|delete|replace|drop|alter|create|truncate|rename|grant|revoke|call|handler|load_file|outfile|dumpfile|lock|unlock|set|begin|commit|rollback|exec|execute)\b",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex IntoTarget = new(@"\binto\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex LockingRead = new(
+        @"\b(for\s+update|lock\s+in\s+share\s+mode)\b",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>去掉 SQL 注释，避免 "/*x*/ delete ..." 这类写法绕过首词判断</summary>
+    private static string StripComments(string sql)
+    {
+        var s = BlockComment.Replace(sql, " ");
+        return LineComment.Replace(s, " ");
     }
 
     private static string FormatDataTable(DataTable dt)

@@ -17,40 +17,59 @@
         <el-button link size="small" @click="loadMore">加载更早的 {{ hiddenCount }} 条消息</el-button>
       </div>
       <div
-        v-for="(msg, i) in visibleMessages"
+        v-for="(dm, i) in decorated"
         :key="start + i"
         class="ai-msg"
-        :class="`ai-msg--${msg.role}`"
-        v-memo="[msg.content, msg.role, msg.toolCalls, msg.tokens, msg.elapsedMs, msg.promptTokens, msg.completionTokens, msg.tokensEstimated, msg.usageSource]"
+        :class="`ai-msg--${dm.msg.role}`"
+        v-memo="[dm.msg.content, dm.msg.role, dm.msg.toolCalls, dm.msg.tokens, dm.msg.elapsedMs, dm.msg.picked]"
       >
         <div class="ai-msg__avatar">
-          <span v-if="msg.role === 'user'">U</span>
+          <span v-if="dm.msg.role === 'user'">U</span>
           <span v-else class="ai-msg__avatar-ai">AI</span>
         </div>
         <div class="ai-msg__body">
           <!-- 正在生成中的空助手消息：在气泡内显示打字动画，而不是额外再出现一个加载气泡 -->
           <div
             class="ai-msg__content"
-            v-html="renderMarkdown(msg.content)"
-            v-if="!(msg.role === 'assistant' && !msg.content && loading && start + i === messages.length - 1)"
+            v-html="renderMarkdown(dm.view.text)"
+            v-if="!(dm.msg.role === 'assistant' && !dm.msg.content && loading && start + i === messages.length - 1)"
           ></div>
           <div class="ai-typing" v-else><span /><span /><span /></div>
-          <div v-if="msg.toolCalls?.length" class="ai-msg__tools">
+          <!-- AI 给出的澄清选项：点选即作为新提问发送，也可自己补充说明 -->
+          <div v-if="dm.view.clarify" class="ai-clarify">
+            <div class="ai-clarify__q">{{ dm.view.clarify.question }}</div>
+            <div class="ai-clarify__opts">
+              <button
+                v-for="opt in dm.view.clarify.options"
+                :key="opt"
+                class="ai-clarify__opt"
+                :class="{ 'is-picked': dm.msg.picked === opt }"
+                :disabled="!isPickable(dm.msg, start + i) || !!dm.msg.picked"
+                @click="onPick(dm.msg, opt)"
+              >{{ opt }}</button>
+              <button
+                class="ai-clarify__opt ai-clarify__opt--other"
+                :disabled="!isPickable(dm.msg, start + i) || !!dm.msg.picked"
+                @click="onCustomAnswer(dm.msg)"
+              >{{ t('ai.clarifyOther') }}</button>
+            </div>
+          </div>
+          <div v-if="dm.msg.toolCalls?.length" class="ai-msg__tools">
             <span
-              v-for="tc in msg.toolCalls"
+              v-for="tc in dm.msg.toolCalls"
               :key="tc.id"
               class="ai-tool-badge"
             >{{ t('ai.toolCalling') }}: {{ tc.name }}</span>
           </div>
           <!-- 回答统计徽章：token 消耗 + 耗时（提问不展示统计） -->
-          <div v-if="msg.role === 'assistant'" class="ai-msg__meta">
-            <span v-if="tokensOf(msg) > 0" class="ai-msg__badge" :title="tokensTitle(msg)">
+          <div v-if="dm.msg.role === 'assistant'" class="ai-msg__meta">
+            <span v-if="tokensOf(dm.msg) > 0" class="ai-msg__badge" :title="tokensTitle(dm.msg)">
               <i class="fa-solid fa-database"></i>
-              Tokens: {{ msg.tokensEstimated ? '~' : '' }}{{ formatTokens(tokensOf(msg)) }}
+              Tokens: {{ dm.msg.tokensEstimated ? '~' : '' }}{{ formatTokens(tokensOf(dm.msg)) }}
             </span>
-            <span v-if="msg.elapsedMs > 0" class="ai-msg__badge">
+            <span v-if="dm.msg.elapsedMs > 0" class="ai-msg__badge">
               <i class="fa-solid fa-clock"></i>
-              {{ t('ai.elapsed') }}: {{ formatElapsed(msg.elapsedMs) }}
+              {{ t('ai.elapsed') }}: {{ formatElapsed(dm.msg.elapsedMs) }}
             </span>
           </div>
         </div>
@@ -61,6 +80,7 @@
     <div class="ai-input-card">
       <div class="ai-input">
         <el-input
+          ref="inputEl"
           v-model="input"
           type="textarea"
           :autosize="{ minRows: 1, maxRows: 4 }"
@@ -130,6 +150,7 @@ const emit = defineEmits(['update:model', 'send', 'stop'])
 
 const { t } = useI18n()
 const input = ref('')
+const inputEl = ref(null)
 const msgRef = ref(null)
 
 // 上下文占用：优先用后端返回的真实用量，未返回时用本地估算；两者都叠加当前输入框的占用
@@ -201,6 +222,52 @@ const visibleMessages = computed(() => props.messages.slice(start.value))
 const hasMore = computed(() => start.value > 0)
 const hiddenCount = computed(() => start.value)
 let loadingMore = false
+
+/**
+ * 剥离回答末尾的澄清选项块（:::clarify {json} :::），正文与选项分开渲染。
+ * 流式输出过程中标记尚未闭合，正则匹配不到，因此按钮只在回答完成后出现；
+ * JSON 非法或选项为空时回落为普通正文，避免把原始标记展示给用户。
+ */
+function parseClarify(content) {
+  const text = content || ''
+  const matched = text.match(/:::clarify\s*([\s\S]*?)\s*:::/)
+  if (!matched) return { text }
+  try {
+    const data = JSON.parse(matched[1])
+    const options = Array.isArray(data?.options)
+      ? data.options.filter(o => typeof o === 'string' && o.trim()).slice(0, 6)
+      : []
+    if (!options.length) return { text }
+    const question = typeof data?.question === 'string' && data.question.trim()
+      ? data.question.trim()
+      : t('ai.clarifyTitle')
+    return { text: text.replace(matched[0], '').trim(), clarify: { question, options } }
+  } catch {
+    return { text }
+  }
+}
+
+// 预解析可见消息：避免在模板里对同一条消息重复解析（流式时每帧都会重算）
+const decorated = computed(() => visibleMessages.value.map(msg => ({ msg, view: parseClarify(msg.content) })))
+
+/** 只有最新一条助手回答的选项可点：历史轮次已过去，且生成中/已选后禁用 */
+function isPickable(msg, idx) {
+  return msg.role === 'assistant' && !props.loading && idx === props.messages.length - 1
+}
+
+/** 点选某一项：标记已选（按钮置灰）并把选项文案作为新的提问发送 */
+function onPick(msg, opt) {
+  if (props.loading || msg.picked) return
+  msg.picked = opt
+  emit('send', opt)
+}
+
+/** 选项都不符合：标记本轮已处理，聚焦输入框让用户自己补充 */
+function onCustomAnswer(msg) {
+  if (props.loading || msg.picked) return
+  msg.picked = '__custom__'
+  nextTick(() => inputEl.value?.focus())
+}
 
 function loadMore() {
   if (loadingMore || !hasMore.value) return
@@ -530,6 +597,60 @@ watch(() => props.loading, () => { if (!props.loading) { scrollToBottom(true); n
   background: rgba(107, 163, 104, 0.1);
   color: var(--theme-color);
   border: 1px solid rgba(107, 163, 104, 0.2);
+}
+
+/* AI 澄清选项：点选一项即作为新提问继续对话 */
+.ai-clarify {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-color, #e5e5e5);
+  background: var(--bg-card, #fff);
+}
+.ai-clarify__q {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary, #8a8a8a);
+  margin-bottom: 8px;
+}
+.ai-clarify__opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ai-clarify__opt {
+  font-size: 13px;
+  line-height: 1.4;
+  padding: 6px 12px;
+  border-radius: 10px;
+  cursor: pointer;
+  border: 1px solid rgba(107, 163, 104, 0.35);
+  background: var(--theme-color-light, rgba(107, 163, 104, 0.08));
+  color: var(--theme-color);
+  transition: background-color 0.15s, border-color 0.15s;
+}
+.ai-clarify__opt:hover:not(:disabled) {
+  background: rgba(107, 163, 104, 0.18);
+}
+.ai-clarify__opt:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+/* 已选中的一项保持实心，提示本轮已作出选择 */
+.ai-clarify__opt.is-picked {
+  background: var(--theme-color, #6BA368);
+  border-color: var(--theme-color, #6BA368);
+  color: #fff;
+  opacity: 1;
+}
+.ai-clarify__opt--other {
+  border-style: dashed;
+  border-color: var(--border-color, #d9d9d9);
+  background: transparent;
+  color: var(--text-secondary, #8a8a8a);
+}
+html.dark .ai-clarify {
+  background: rgba(255, 255, 255, 0.04);
 }
 
 /* 代码块容器（亮色主题：浅色背景） */

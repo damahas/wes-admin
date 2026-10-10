@@ -2,10 +2,7 @@
   <el-header class="header">
     <div class="header-left">
       <div class="header-logo">
-        <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
-          <path d="M14 2L24.5 7.5V18.5L14 24L3.5 18.5V7.5L14 2Z" fill="#8CC488" stroke="#6BA368" stroke-width="1.5"/>
-          <path d="M14 8L20 11.2V17.6L14 20.8L8 17.6V11.2L14 8Z" fill="#D6E7D4" stroke="#6BA368" stroke-width="1"/>
-        </svg>
+        <img src="/images/logo.png" alt="WES" class="header-logo-img" />
       </div>
       <span class="header-title">WES管理系统</span>
     </div>
@@ -123,6 +120,12 @@ const handleCommand = (command) => {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.header-logo-img {
+  height: 28px;
+  width: auto;
+  display: block;
 }
 
 .header-title {

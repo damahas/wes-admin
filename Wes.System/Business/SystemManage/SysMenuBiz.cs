@@ -75,8 +75,7 @@ namespace Wes.Business
             var result   = new List<MenuRootInfo>();
             var menuMap  = new Dictionary<long, MenuRootInfo>();
 
-            AttachToTree(dirMenus,  result, menuMap);
-            AttachToTree(pageMenus, result, menuMap);
+            AttachToTree(dirMenus.Concat(pageMenus), result, menuMap);
 
             // 子菜单排序
             foreach (var item in menuMap.Values)
@@ -88,14 +87,24 @@ namespace Wes.Business
             return result.OrderBy(p => p.OrderNum).ToList();
         }
 
-        /// <summary>将菜单列表挂到树结构中</summary>
-        private void AttachToTree(List<SysMenuEntity> menus, List<MenuRootInfo> result, Dictionary<long, MenuRootInfo> menuMap)
+        /// <summary>
+        /// 将菜单列表挂到树结构中。
+        /// 先建立全部节点索引再挂父子关系：菜单 ID 不保证父小于子（如基础数据 1045 下的仓库管理 1001、物料管理 1026），
+        /// 若边遍历边挂载，父节点尚未入库时子目录会被丢弃，导致整棵子树丢失。
+        /// </summary>
+        private void AttachToTree(IEnumerable<SysMenuEntity> menus, List<MenuRootInfo> result, Dictionary<long, MenuRootInfo> menuMap)
         {
-            foreach (var m in menus)
-            {
-                var info = BuildMenuRootInfo(m);
-                menuMap[info.MenuId] = info;
+            var nodes = menus.Select(BuildMenuRootInfo).ToList();
 
+            // 第一遍：建立节点索引
+            foreach (var info in nodes)
+            {
+                menuMap[info.MenuId] = info;
+            }
+
+            // 第二遍：挂载父子关系
+            foreach (var info in nodes)
+            {
                 if (info.ParentId == 0)
                 {
                     result.Add(info);

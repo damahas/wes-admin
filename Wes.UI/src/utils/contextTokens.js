@@ -7,7 +7,7 @@
 export const SYSTEM_TOKENS = 1500
 
 /** 模型未配置上下文窗口时的兜底值（与后端 ContextCompressor.DefaultMaxContext 一致） */
-export const DEFAULT_MAX_CONTEXT = 128000
+export const DEFAULT_MAX_CONTEXT = 32768
 
 export function estimateTokens(text) {
   if (!text) return 0

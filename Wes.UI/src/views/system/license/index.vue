@@ -32,7 +32,7 @@
       </template>
       <el-form :model="form" label-width="auto">
         <el-form-item :label="t('license.licenseVersion')">
-          {{ form.licenseModel.licenseType === 'enterprise' ? t('license.enterprise') : t('license.trial') }}
+          {{ licenseVersionText }}
         </el-form-item>
         <el-form-item :label="t('license.activationTime')">
           {{ form.licenseModel.activateTime }}
@@ -46,11 +46,27 @@
 </template>
 
 <script setup>
-import { ref, reactive } from 'vue'
+import { ref, reactive, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getLicense, saveLicense } from '@/api/system/license'
 
 const { t } = useI18n()
+
+// 许可证版本：trial 试用版 / enterpriseTrial 企业试运行版 / enterprise 企业正式版
+const licenseTypeMap = {
+  trial: 'license.trial',
+  enterprisetrial: 'license.enterpriseTrial',
+  trialrun: 'license.enterpriseTrial',
+  enterprisetrialrun: 'license.enterpriseTrial',
+  enterprise: 'license.enterprise'
+}
+
+const licenseVersionText = computed(() => {
+  const type = String(form.licenseModel?.licenseType || '')
+    .toLowerCase()
+    .replace(/[_-]/g, '')
+  return t(licenseTypeMap[type] || 'license.trial')
+})
 
 const formRef = ref(null)
 const form = reactive({

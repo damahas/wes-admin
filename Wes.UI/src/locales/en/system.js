@@ -185,6 +185,7 @@ export default {
     activationInfo: 'Activation Info',
     licenseVersion: 'License Version',
     enterprise: 'Enterprise Edition',
+    enterpriseTrial: 'Enterprise Trial Run Edition',
     trial: 'Trial Version',
     activationTime: 'Activation Time',
     expireTime: 'Expire Date',

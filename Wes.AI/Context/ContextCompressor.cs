@@ -15,11 +15,24 @@ namespace Wes.AI.Context;
 /// </summary>
 public static class ContextCompressor
 {
-    /// <summary>模型未配置 max_context 时的兜底上下文窗口</summary>
-    public const int DefaultMaxContext = 128000;
+    /// <summary>
+    /// 模型未配置 max_context 时的兜底上下文窗口。
+    /// 取保守值：窗口填大只会导致超窗报错（接口直接失败），填小只是历史多压缩一点，
+    /// 因此未知模型按 32K 处理比按 128K 安全。
+    /// </summary>
+    public const int DefaultMaxContext = 32768;
 
-    /// <summary>输入侧最多占用的上下文比例，其余留给模型输出</summary>
-    private const double InputBudgetRatio = 0.8;
+    /// <summary>送入模型的总量（系统提示 + 历史 + 当前消息 + 输出预留）不超过窗口的该比例，留出安全余量</summary>
+    private const double SafeRatio = 0.95;
+
+    /// <summary>历史预算的下限：无论如何给历史保留这么多 token</summary>
+    private const int MinHistoryBudget = 2000;
+
+    /// <summary>输出预留的下限：压缩到极限时至少给模型留这么多生成空间</summary>
+    private const int MinReservedOutput = 512;
+
+    /// <summary>当前这条消息最多占用历史预算的比例，超出则截断，避免一条粘贴文本吃掉整个窗口</summary>
+    private const double CurrentMessageRatio = 0.5;
 
     /// <summary>无论如何至少保留的历史条数（含当前这一轮的上下文）</summary>
     private const int MinKeepMessages = 4;
@@ -32,9 +45,6 @@ public static class ContextCompressor
 
     /// <summary>单条消息超过该 token 数时做中段截断</summary>
     private const int LongMessageTokens = 2000;
-
-    private const int LongMessageKeepHead = 700;
-    private const int LongMessageKeepTail = 300;
 
     /// <summary>
     /// 估算文本的 token 数：CJK 约 1 token/字，其余约 4 字符/token。
@@ -81,45 +91,84 @@ public static class ContextCompressor
         string? currentMessage = null)
     {
         var limit = maxContext > 0 ? maxContext : DefaultMaxContext;
-        var budget = (int)(limit * InputBudgetRatio) - systemTokens - reservedOutputTokens;
-        if (budget < 2000) budget = 2000;
 
-        // 1) 先把超长消息截断，避免一条 SQL 结果吃掉整个窗口
+        // 1) 预算：系统提示先占位，输出预留按需让位，剩下的才给历史（系统提示 + 历史 + 当前消息 + 输出预留 ≤ 窗口 × SafeRatio）
+        //    兜底不再硬给 2000：小窗口模型上那样会算出超过窗口的总量，导致接口报 context length exceeded。
+        var available = (int)(limit * SafeRatio) - systemTokens;
+        if (available < MinHistoryBudget) available = MinHistoryBudget;
+
+        var reserved = reservedOutputTokens > 0 ? reservedOutputTokens : 0;
+        var reservedCap = Math.Max(MinReservedOutput, available / 3);
+        if (reserved > reservedCap) reserved = reservedCap;
+
+        var budget = available - reserved;
+        if (budget < MinHistoryBudget)
+        {
+            budget = MinHistoryBudget;
+            reserved = MinReservedOutput;
+        }
+
+        // 2) 当前消息：保证不被裁掉，但过长时会挤掉历史，先做保护性截断（保留头尾）
+        var current = currentMessage ?? "";
+        var currentTokens = EstimateTokens(current) + 4;
+        var currentBudget = Math.Max(MinHistoryBudget, (int)(budget * CurrentMessageRatio));
+        if (currentTokens > currentBudget)
+        {
+            current = TruncateToTokens(current, currentBudget);
+            currentTokens = EstimateTokens(current) + 4;
+        }
+
+        // 3) 先把超长消息处理掉：结构化内容（代码块 / JSON）整体省略，普通内容中段截断
         var normalized = new List<HistoryMessage>();
         var truncated = 0;
         if (history != null)
         {
             foreach (var m in history)
             {
-                if (m != null && EstimateTokens(m.Content) > LongMessageTokens)
+                if (m == null) continue;
+                if (EstimateTokens(m.Content) > LongMessageTokens)
                 {
-                    normalized.Add(TruncateMiddle(m));
+                    normalized.Add(IsStructured(m.Content) ? Placeholder(m) : TruncateMiddle(m));
                     truncated++;
                 }
                 else
                 {
-                    normalized.Add(m!);
+                    normalized.Add(m);
                 }
             }
         }
 
-        // 2) 从最新往回保留，直到超出预算（至少保留 MinKeepMessages 条）
-        var currentTokens = EstimateTokens(currentMessage) + 4;
+        // 4) 从最新往回保留，直到超出预算（至少保留 MinKeepMessages 条）
         var kept = new List<HistoryMessage>();
         var used = currentTokens;
         for (var i = normalized.Count - 1; i >= 0; i--)
         {
-            if (kept.Count >= MinKeepMessages && used > budget) break;
-            used += EstimateTokens(normalized[i].Content) + 4;
-            kept.Add(normalized[i]);
+            var msg = normalized[i];
+            var cost = EstimateTokens(msg.Content) + 4;
+            if (kept.Count >= MinKeepMessages && used + cost > budget)
+            {
+                // 预算不够时，结构化内容宁可整条省略也不截断：
+                // 残缺的 ECharts JSON / SQL 进了历史，会诱导模型接着输出非法内容
+                if (IsStructured(msg.Content))
+                {
+                    var ph = Placeholder(msg);
+                    var phCost = EstimateTokens(ph.Content) + 4;
+                    if (used + phCost > budget) break;
+                    used += phCost;
+                    kept.Add(ph);
+                    continue;
+                }
+                break;
+            }
+            used += cost;
+            kept.Add(msg);
         }
         kept.Reverse();
 
         var dropped = normalized.Count - kept.Count;
 
-        // 3) 被淘汰的早期对话折叠为一条 system 摘要
+        // 5) 被淘汰的早期对话折叠为一条 system 摘要
         var result = new List<HistoryMessage>();
-        var hasSummary = false;
         if (dropped >= 2)
         {
             result.Add(new HistoryMessage
@@ -127,14 +176,14 @@ public static class ContextCompressor
                 Role = "system",
                 Content = BuildSummary(normalized.Take(dropped).ToList(), dropped)
             });
-            hasSummary = true;
         }
         result.AddRange(kept);
 
-        var usedTokens = systemTokens + EstimateMessages(result) + EstimateTokens(currentMessage) + 4;
+        var usedTokens = systemTokens + EstimateMessages(result) + currentTokens;
         return new CompressResult
         {
             Messages = result,
+            CurrentMessage = current,
             Usage = new ContextUsage
             {
                 UsedTokens = usedTokens,
@@ -154,20 +203,80 @@ public static class ContextCompressor
     private static HistoryMessage TruncateMiddle(HistoryMessage m)
     {
         var content = m.Content ?? "";
-        if (content.Length <= LongMessageKeepHead + LongMessageKeepTail)
-            return m;
+        if (EstimateTokens(content) <= LongMessageTokens) return m;
 
-        var tokens = EstimateTokens(content);
-        var head = content[..LongMessageKeepHead];
-        var tail = content[^LongMessageKeepTail..];
         return new HistoryMessage
         {
             Role = m.Role,
             Name = m.Name,
             ToolCallId = m.ToolCallId,
-            Content = $"{head}\n…（本条中间已省略，原约 {tokens} token）…\n{tail}"
+            Content = TruncateToTokens(content, LongMessageTokens)
         };
     }
+
+    /// <summary>
+    /// 结构化内容判定：代码块（含 echart / sql / json 围栏）或大段裸 JSON。
+    /// 这类内容一旦被中段截断就会变成残缺语法，回传给模型反而会污染后续输出。
+    /// </summary>
+    private static bool IsStructured(string? content)
+    {
+        if (string.IsNullOrWhiteSpace(content)) return false;
+        if (content.Contains("```")) return true;
+        var s = content.TrimStart();
+        return (s.StartsWith("{") || s.StartsWith("[")) && s.Length > 200;
+    }
+
+    /// <summary>
+    /// 用一句占位说明替换整条内容，只保留「存在过什么」的信息，不保留残缺结构。
+    /// </summary>
+    private static HistoryMessage Placeholder(HistoryMessage m)
+    {
+        var tokens = EstimateTokens(m.Content);
+        return new HistoryMessage
+        {
+            Role = m.Role,
+            Name = m.Name,
+            ToolCallId = m.ToolCallId,
+            Content = $"（本条内容较长，约 {tokens} token，是图表配置或查询结果，已整体省略；需要时请重新查询）"
+        };
+    }
+
+    /// <summary>
+    /// 按 token 预算截断文本：保留开头约 70% 与结尾约 30%，中间用省略提示替代。
+    /// </summary>
+    private static string TruncateToTokens(string text, int maxTokens)
+    {
+        var total = EstimateTokens(text);
+        if (total <= maxTokens) return text;
+        if (maxTokens <= 0) return "";
+
+        var headBudget = maxTokens * 0.7;
+        var tailBudget = maxTokens - headBudget;
+
+        double acc = 0;
+        var headLen = 0;
+        while (headLen < text.Length && acc + CharCost(text[headLen]) <= headBudget)
+        {
+            acc += CharCost(text[headLen]);
+            headLen++;
+        }
+
+        acc = 0;
+        var tailLen = 0;
+        var maxTail = text.Length - headLen;
+        while (tailLen < maxTail && acc + CharCost(text[text.Length - 1 - tailLen]) <= tailBudget)
+        {
+            acc += CharCost(text[text.Length - 1 - tailLen]);
+            tailLen++;
+        }
+
+        var head = text[..headLen];
+        var tail = tailLen > 0 ? text[^tailLen..] : "";
+        return $"{head}\n…（本条过长已省略，原约 {total} token）…\n{tail}";
+    }
+
+    /// <summary>单个字符的 token 成本，与 EstimateTokens 的口径一致</summary>
+    private static double CharCost(char ch) => ch >= 0x2E80 ? 1.0 : 0.25;
 
     /// <summary>
     /// 生成早期对话摘要：只取每条消息的开头，压缩成要点列表。
@@ -228,5 +337,7 @@ public static class ContextCompressor
 public class CompressResult
 {
     public List<HistoryMessage> Messages { get; set; } = new();
+    /// <summary>当前这条用户消息（可能被截断，调用方应使用本值而非原始入参）</summary>
+    public string CurrentMessage { get; set; } = "";
     public ContextUsage Usage { get; set; } = new();
 }

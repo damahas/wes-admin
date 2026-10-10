@@ -4,6 +4,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.SemanticKernel;
@@ -57,7 +58,13 @@ public class AgentService : IAgentService
         "你是 Wes 管理系统的 AI 助理，代号「" + AgentName + "」，用中文回答，简洁专业。\n" +
         "【统一身份】任何回复都只代表「" + AgentName + "」，自称「" + AgentName + "」或「我」；" +
         "禁止出现「XX助手/专家/子助手」等称谓，禁止透露内部角色代号与调度分工过程；" +
-        "被问身份时答：我是 " + AgentName + "，Wes 管理系统的 AI 助理。\n";
+        "被问身份时答：我是 " + AgentName + "，Wes 管理系统的 AI 助理。\n" +
+        "【澄清选项】当用户请求有多种合理解读、关键信息缺失（时间范围、对象、统计口径、粒度等），继续下去只能靠猜测时：\n" +
+        "先用 1~2 句中文说明你不确定的地方，然后在回复的最后输出且仅输出一个选项块，格式严格如下（不要用 ``` 包裹）：\n" +
+        ":::clarify\n{\"question\":\"你要统计哪个时间范围？\",\"options\":[\"本月\",\"最近7天\",\"本季度\"]}\n:::\n" +
+        "question 是一句中文提问；options 2~4 项、每项不超过 20 字、互斥且覆盖最可能的情形；选项块之后不要再写任何内容。\n" +
+        "用户会在页面上点选其中一项，或直接补充说明，你据此继续回答。\n" +
+        "【禁止】信息充足时不要用选项块打扰用户；不要把选项块包进 ``` 代码块；闲聊与已经明确的问题不使用选项块。\n";
 
     /// <summary>
     /// 调度 agent（auto）的职责指令（不含统一身份前缀）。
@@ -73,7 +80,9 @@ public class AgentService : IAgentService
         + "块内 JSON 一个字符都不得改写（不得增删字段、不得重排），代码块标签不得改成 json / mermaid / chart 等任何其它形式；"
         + "并禁止把图表数据改用文字、表格或图片描述重述一遍——那样用户会看不到图。输出前自检：回复中必须存在且仅存在该 "
         + "```echart 代码块；若自检发现丢失或被改写，必须重新输出一次，直接输出原代码块。\n" +
-        "【上下文】历史中可能包含一条「早期对话摘要」，它是较早对话的压缩结果，只能用于保持连贯，不要当作工具返回的真实数据。\n";
+        "【上下文】历史中可能包含一条「早期对话摘要」，它是较早对话的压缩结果，只能用于保持连贯，不要当作工具返回的真实数据。\n" +
+        "【澄清保真】能力返回的内容若含 :::clarify ... ::: 选项块，你必须原样保留（放在回复最后），不得改写、删除，\n" +
+        "也不得转成普通列表或放进 ``` 代码块；与 ```echart 块同时出现时两个块都原样保留。\n";
 
     // Agent 类型元数据（调度 agent auto 与各功能 agent）；
     // 对外展示名统一为「小W」，用 Description 区分各自能力
@@ -646,11 +655,14 @@ public class AgentService : IAgentService
                 // 工具消息缺少 tool_call_id，回放会变成孤儿消息导致接口报错，直接丢弃
                 _ => null
             };
-            if (role.HasValue && !string.IsNullOrWhiteSpace(msg.Content))
-                history.Add(new ChatMessageContent(role.Value, msg.Content));
+            // 历史回答里的澄清选项用户已无法点选，原样回传既占 token 又可能诱导模型重复出选项
+            var content = StripClarifyBlock(msg.Content);
+            if (role.HasValue && !string.IsNullOrWhiteSpace(content))
+                history.Add(new ChatMessageContent(role.Value, content));
         }
 
-        history.AddUserMessage(request.Message);
+        // 用压缩后（可能被截断）的当前消息，保证送入内容与预算计算一致
+        history.AddUserMessage(result.CurrentMessage);
 
         if (result.Usage.Compressed)
             _logger.LogInformation("上下文已压缩: agent={Type}, 丢弃/折叠={Dropped}条, 截断={Truncated}条, 用量={Used}/{Max}",
@@ -658,6 +670,35 @@ public class AgentService : IAgentService
                 result.Usage.UsedTokens, result.Usage.MaxContext);
 
         return (history, result.Usage);
+    }
+
+    private static readonly Regex ClarifyBlock = new(@":::clarify\s*([\s\S]*?)\s*:::", RegexOptions.Compiled);
+
+    /// <summary>
+    /// 去掉历史回答中的澄清选项标记（:::clarify ... :::），只保留提问文本。
+    /// 历史轮次的选项用户已无法点选，原样回传既浪费 token，又可能诱导模型重复输出选项块。
+    /// </summary>
+    private static string StripClarifyBlock(string? content)
+    {
+        if (string.IsNullOrWhiteSpace(content) || !content.Contains(":::clarify", StringComparison.Ordinal))
+            return content ?? "";
+
+        return ClarifyBlock.Replace(content, m =>
+        {
+            var question = "";
+            try
+            {
+                using var doc = JsonDocument.Parse(m.Groups[1].Value);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                    doc.RootElement.TryGetProperty("question", out var q))
+                    question = q.GetString() ?? "";
+            }
+            catch
+            {
+                // JSON 非法（流式中断的残留）时整块删除，不留残缺标记
+            }
+            return string.IsNullOrWhiteSpace(question) ? "" : $"（我曾向你确认：{question}）";
+        });
     }
 
     /// <summary>

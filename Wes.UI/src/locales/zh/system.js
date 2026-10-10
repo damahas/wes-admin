@@ -138,6 +138,7 @@ export default {
     activationInfo: '激活信息',
     licenseVersion: '许可证版本',
     enterprise: '企业正式版',
+    enterpriseTrial: '企业试运行版',
     trial: '试用版',
     activationTime: '激活时间',
     expireTime: '到期日期',

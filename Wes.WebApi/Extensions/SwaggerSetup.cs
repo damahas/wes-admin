@@ -39,31 +39,44 @@ public static class SwaggerSetup
 /// </summary>
 public class SwaggerGroup : IControllerModelConvention
 {
+    /// <summary>
+    /// SwaggerSetup 中已注册的分组，未注册的分组不会出现在 Swagger UI 中
+    /// </summary>
+    private static readonly string[] KnownGroups = { "SystemManage", "FlowManage", "Scheduler" };
+
     public void Apply(ControllerModel controller)
     {
-        var ns = controller.ControllerType.Namespace;
-        if (string.IsNullOrEmpty(ns)) return;
+        var ns = controller.ControllerType.Namespace ?? string.Empty;
+        var route = controller.Attributes.OfType<RouteAttribute>()
+            .Select(r => r.Template)
+            .FirstOrDefault(t => !string.IsNullOrWhiteSpace(t)) ?? string.Empty;
 
-        // "Wes.WebApi.Areas.SystemManage" → "SystemManage"
-        // "Wes.WebApi.Areas.MonitorManage" → "SystemManage"
-        // "Wes.WebApi.Controllers"         → "SystemManage"
-        // "Wes.WebApi.Areas.FlowManage"    → "FlowManage"
-        var parts = ns.Split('.');
-        var group = parts[^1];
-
-        if (group == "MonitorManage" || group == "Controllers")
+        var group = ResolveGroup(ns, route.TrimStart('/'));
+        if (!KnownGroups.Contains(group))
             group = "SystemManage";
-
-        // 定时任务控制器 → "Scheduler"
-        if (controller.Attributes.OfType<RouteAttribute>().Any(r =>
-            r.Template?.StartsWith("system/job") == true))
-        {
-            group = "Scheduler";
-        }
 
         foreach (var action in controller.Actions)
         {
             action.ApiExplorer.GroupName = group;
         }
+    }
+
+    /// <summary>
+    /// 按模块解析分组：命名空间优先，路由前缀兜底
+    /// </summary>
+    private static string ResolveGroup(string ns, string route)
+    {
+        // "Wes.Scheduler.Controllers"（路由 scheduler/job） → "Scheduler"
+        if (ns.StartsWith("Wes.Scheduler", StringComparison.OrdinalIgnoreCase)
+            || route.StartsWith("scheduler/", StringComparison.OrdinalIgnoreCase))
+            return "Scheduler";
+
+        // "Wes.WebApi.Areas.FlowManage" 或路由 flow/* → "FlowManage"
+        if (ns.EndsWith("Areas.FlowManage", StringComparison.OrdinalIgnoreCase)
+            || route.StartsWith("flow/", StringComparison.OrdinalIgnoreCase))
+            return "FlowManage";
+
+        // 其余（Wes.WebApi.Areas.SystemManage、Wes.WebApi.Controllers、Wes.AI.Controllers 等）→ "SystemManage"
+        return "SystemManage";
     }
 }

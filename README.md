@@ -53,7 +53,7 @@ WesAdmin 是一套基于若依（RuoYi）的全新 UI 全栈企业级后台管�
 - **参数配置** — 系统参数 CRUD、缓存刷新、Excel 导出、钉钉/企微/飞书/邮件集成配置
 - **编号规则** — 自定义编码规则生成器
 - **数据服务** — 可视化 API 编排（SQL + JavaScript 步骤组合），对外暴露 API
-- **许可证** — 设备指纹绑定、许可证激活/验证、企业版/试用版
+- **许可证** — 设备指纹绑定、许可证激活/验证、试用版/企业试运行版/企业正式版
 - **文件管理** — 文件上传下载
 - **日志管理** — 登录日志 + 操作日志查询
 - **站内信** — 消息中心（已读/未读）
@@ -150,7 +150,13 @@ Wes.AI/
     └── AiServiceExtensions.cs  #   DI 注册（AddAiServices）
 ```
 
-**支持的模型**：OpenAI / DeepSeek / Qwen / GLM 等兼容 OpenAI 协议的模型。AI 提供商与模型配置已迁移到数据库，存储在 `ai_model` 表中，由 `ModelConfigSeeder` 初始化种子数据（见 `Wes.AI/Extensions/ModelConfigSeeder.cs`），运行时由 `KernelProvider` 从数据库读取，不再依赖 `appsettings.json` 中的 `AI` 节点。可通过 AI 配置接口或数据库直接维护 `Provider` / `ApiKey` / `BaseUrl` / `ModelId` 等字段。
+**支持的模型**：OpenAI / DeepSeek / Qwen / GLM 等兼容 OpenAI 协议的模型。AI 提供商与模型配置已迁移到数据库，存储在 `ai_model` 表中，由 `ModelConfigSeeder` 初始化种子数据（见 `Wes.AI/Extensions/ModelConfigSeeder.cs`），运行时由 `KernelProvider` 从数据库读取，不再依赖 `appsettings.json` 中的 `AI` 节点。可通过 AI 配置接口或数据库直接维护 `Provider` / `ApiKey` / `BaseUrl` / `ModelId` / `Capabilities` 等字段。
+
+**模型能力（推荐关注点）**：模型不再用单一 `ModelType` 描述，而是用**能力位掩码** `Capabilities` 描述（见 `Wes.AI/Models/Enum/AiModelCapability.cs`）——
+能力 = 输入模态（`InputText` / `InputImage` / `InputFile` / `InputAudio`）+ 输出模态（`OutputText` / `OutputImage` / `OutputAudio`）+ 附加能力（`ToolCall` / `Streaming` / `JsonMode` / `Reasoning`）。
+新增能力只需在枚举里加一个位，不动表结构。`ModelType` 已降级为兼容字段（`llm` / `vision`，由能力派生；历史数据 `Capabilities=0` 时按它推导，启动时由 `ModelConfigSeeder.BackfillCapabilities()` 回填）。
+
+**模型配置管理**：`AiModelController`（`/ai/model`）提供模型 CRUD 与能力字典（`/ai/model/capabilities`），前端页面为 `Wes.UI/src/views/system/aiModel/index.vue`；`KernelProvider.GetModelList(provider, modelType, require)` 支持按能力位筛选模型（例如只要能看图的模型传 `InputImage`）。
 
 **三层调用流水**：
 

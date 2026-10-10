@@ -82,7 +82,7 @@ namespace Wes.Utils
                 {
                     _licenseModel = new LicenseModel
                     {
-                        LicenseType = "enterprise",
+                        LicenseType = LicenseType.Enterprise,
                         ActivateTime = DateTime.MinValue,
                         ExpireTime = DateTime.MaxValue,
                         RefreshTime = DateTime.MaxValue
