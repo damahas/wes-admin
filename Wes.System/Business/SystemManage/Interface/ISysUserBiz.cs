@@ -12,7 +12,25 @@ namespace Wes.Business
     {
         #region 登录登出
 
-        public LoginData Login(LoginInfo login);
+        /// <summary>
+        /// 登录（第一因素），两步验证开启时返回 TwoFactorLoginData
+        /// </summary>
+        public ReturnData Login(LoginInfo login);
+
+        /// <summary>
+        /// 签发两步验证中间票据
+        /// </summary>
+        public string IssueChallengeToken(long userId);
+
+        /// <summary>
+        /// 签发正式 token（第二因素通过后）
+        /// </summary>
+        public ReturnData IssueToken(SysUserEntity user);
+
+        /// <summary>
+        /// 管理员重置用户两步验证
+        /// </summary>
+        public ReturnData ResetTwoFactor(long userId);
 
         public ReturnData Logout(string token);
 

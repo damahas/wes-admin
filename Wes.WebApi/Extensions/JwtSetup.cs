@@ -35,6 +35,15 @@ public static class JwtSetup
                 {
                     OnTokenValidated = context =>
                     {
+                        // 两步验证中间票据只能用于完成第二因素，不能访问业务接口
+                        if (JWTUtils.GetStage(context.Principal) == JWTUtils.StageTwoFactor
+                            && !context.HttpContext.Request.Path.StartsWithSegments("/login/2fa", StringComparison.OrdinalIgnoreCase))
+                        {
+                            context.HttpContext.Items["AuthError"] = "TwoFactorRequired";
+                            context.Fail("Two factor authentication required");
+                            return Task.CompletedTask;
+                        }
+
                         string token = JWTUtils.GetToken(context.Request.Headers["authorization"]);
                         var sysUserBiz = GlobalContext.ServiceProvider.GetService<ISysUserBiz>();
                         if (sysUserBiz != null && sysUserBiz.TryGetUser(token, out var userInfo))
@@ -82,6 +91,7 @@ public static class JwtSetup
                                 "AccountDisabled" => "{\"code\":403,\"msg\":\"账户已停用\"}",
                                 "UserNotFound"   => "{\"code\":403,\"msg\":\"找不到用户\"}",
                                 "TokenExpired"    => "{\"code\":401,\"msg\":\"Token已过期\"}",
+                                "TwoFactorRequired" => "{\"code\":331,\"msg\":\"未完成两步验证\"}",
                                 _                 => $"{{\"code\":401,\"msg\":\"未登录\",\"path\":\"{httpContext.Request.Path}\"}}",
                             };
                         }

@@ -18,10 +18,12 @@ namespace Wes.WebApi.Areas.SystemManage
     public class UserController : ControllerBase
     {
         private ISysUserBiz _sysUserBiz;
+        private ISysTwoFactorBiz _twoFactorBiz;
 
-        public UserController(ISysUserBiz sysUserBiz)
+        public UserController(ISysUserBiz sysUserBiz, ISysTwoFactorBiz twoFactorBiz)
         {
             this._sysUserBiz = sysUserBiz;
+            this._twoFactorBiz = twoFactorBiz;
         }
 
         [HttpGet]
@@ -92,11 +94,62 @@ namespace Wes.WebApi.Areas.SystemManage
             return _sysUserBiz.ResetUserPwd(userPwdParam);
         }
 
+        [HttpGet]
+        [Route("2fa/status")]
+        public ReturnData GetTwoFactorStatus()
+        {
+            return new ResultData<TwoFactorBindInfo>(_twoFactorBiz.GetBindInfo());
+        }
+
+        /// <summary>
+        /// 绑定准备：totp 方式返回密钥与扫码地址，email 方式发送验证码
+        /// 验证方式由参数配置 sys.login.twoFactor 决定
+        /// </summary>
+        [HttpGet]
+        [Route("2fa/prepare")]
+        public ReturnData PrepareTwoFactor()
+        {
+            return new ResultData<TwoFactorSecretInfo>(_twoFactorBiz.PrepareBind());
+        }
+
+        /// <summary>
+        /// 确认绑定两步验证（返回一次性恢复码）
+        /// </summary>
+        [HttpPost]
+        [Route("2fa/bind")]
+        public ReturnData ConfirmTwoFactor([FromBody] TwoFactorParam param)
+        {
+            return _twoFactorBiz.ConfirmBind(param);
+        }
+
+        /// <summary>
+        /// 解绑两步验证（需登录密码 + 验证码）
+        /// </summary>
+        [HttpPost]
+        [Route("2fa/unbind")]
+        public ReturnData UnbindTwoFactor([FromBody] TwoFactorUnbindParam param)
+        {
+            return _twoFactorBiz.Unbind(param);
+        }
+
+        /// <summary>
+        /// 管理员重置用户两步验证
+        /// </summary>
+        [HttpPut]
+        [Route("2fa/reset/{userId}")]
+        public ReturnData ResetTwoFactor(long userId)
+        {
+            return _twoFactorBiz.Reset(userId);
+        }
+
+        /// <summary>
+        /// 修改当前用户密码（密码经前端 RSA 加密，走 body 传输避免进入访问日志）
+        /// </summary>
         [HttpPut]
         [Route("profile/updatePwd")]
-        public ReturnData UpdateCurrentUserPwd(string oldPassword, string newPassword)
+        public ReturnData UpdateCurrentUserPwd([FromBody] UpdatePwdParam param)
         {
-            return _sysUserBiz.UpdateCurrentUserPwd(oldPassword, newPassword);
+            return _sysUserBiz.UpdateCurrentUserPwd(param?.OldPassword, param?.NewPassword);
         }
 
         [HttpGet]

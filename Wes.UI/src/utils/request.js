@@ -53,6 +53,11 @@ service.interceptors.response.use(
       return response.data;
     }
 
+    // 331/332/333：两步验证中间状态（待输入验证码 / 需先绑定 / 需重新登录），交由登录流程自行处理
+    if (code === 331 || code === 332 || code === 333) {
+      return response.data;
+    }
+
     // code为401表示未授权，跳转登录页
     if (code === 401) {
       store.dispatch("user/logout");

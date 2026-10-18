@@ -26,6 +26,7 @@ namespace Wes.Business
         private ISysDicDataService _sysDicDataService;
         private ISysMenuService _sysMenuService;
         private ISysConfigBiz _sysConfigBiz;
+        private ISysUserTwoFactorService _twoFactorService;
 
         public SysUserBiz(
             ISysUserService sysUserService,
@@ -35,7 +36,8 @@ namespace Wes.Business
             ISysLoginLogService sysLoginLogService,
             ISysDicDataService sysDicDataService,
             ISysMenuService sysMenuService,
-            ISysConfigBiz sysConfigBiz
+            ISysConfigBiz sysConfigBiz,
+            ISysUserTwoFactorService twoFactorService
             )
         {
             _sysUserService = sysUserService;
@@ -46,11 +48,16 @@ namespace Wes.Business
             _sysDicDataService = sysDicDataService;
             _sysMenuService = sysMenuService;
             _sysConfigBiz = sysConfigBiz;
+            _twoFactorService = twoFactorService;
         }
 
         #region 登录登出
 
-        public LoginData Login(LoginInfo login)
+        /// <summary>
+        /// 登录（第一因素：账号密码 + 滑块验证码）
+        /// 两步验证开启时返回中间票据，需调用 system/auth/2fa/verify 完成第二因素换取正式 token
+        /// </summary>
+        public ReturnData Login(LoginInfo login)
         {
             if (GlobalContext.LicenseModel == null || GlobalContext.LicenseModel.ExpireTime < DateTime.Now)
             {
@@ -74,7 +81,13 @@ namespace Wes.Business
                 }
             }
 
-            login.Password = AESUtils.Encrypt(MD5Utils.Encrypt(login.Password));
+            // 密码由前端 RSA 加密传输，解密失败即视为无效请求（页面停留过久或版本不匹配）
+            if (!RsaUtils.TryDecrypt(login.Password, out var loginPassword))
+            {
+                SaveLoginLog(login.UserName, "1", "登录信息已失效");
+                return new LoginData(408, "登录信息已失效，请刷新页面后重试");
+            }
+            login.Password = AESUtils.Encrypt(MD5Utils.Encrypt(loginPassword));
             var user = _sysUserService.Login(login.UserName, login.Password);
             if (user == null)
             {
@@ -86,10 +99,54 @@ namespace Wes.Business
                 SaveLoginLog(login.UserName, "1", "账号已停用");
                 return new LoginData(500, "账号已停用");
             }
+
+            // 两步验证：开启时不直接发放正式 token，改为返回一次性中间票据
+            var config = _sysConfigBiz.GetTwoFactorConfig();
+            if (config.Enabled)
+            {
+                var needBind = BindRequired(user, config, out var bindMsg);
+                if (needBind)
+                {
+                    return new TwoFactorLoginData(332, bindMsg)
+                    {
+                        ChallengeToken = IssueChallengeToken(user.UserId),
+                        Action = "bind",
+                        Mode = config.VerifyMode,
+                        Email = MaskEmail(user.Email)
+                    };
+                }
+
+                if (!needBind && user.TwoFactorBindTime.HasValue)
+                {
+                    return new TwoFactorLoginData(331, "请输入两步验证验证码")
+                    {
+                        ChallengeToken = IssueChallengeToken(user.UserId),
+                        Action = "verify",
+                        Mode = config.VerifyMode,
+                        Email = MaskEmail(user.Email)
+                    };
+                }
+            }
+
+            return IssueToken(user);
+        }
+
+        /// <summary>
+        /// 签发两步验证中间票据（6 分钟有效，不可访问业务接口）
+        /// </summary>
+        public string IssueChallengeToken(long userId)
+        {
+            return JWTUtils.GenerateToken(userId.ToString(), JWTUtils.StageTwoFactor, TwoFactorConst.ChallengeMinutes);
+        }
+
+        /// <summary>
+        /// 签发正式 token（第二因素通过后调用）
+        /// </summary>
+        public ReturnData IssueToken(SysUserEntity user)
+        {
             var token = JWTUtils.GenerateToken(user.UserId.ToString());
-            //var token = Guid.NewGuid().ToString("N");
             var expireTime = DateTime.Now.AddHours(GlobalContext.JwtSettings.Expires);
-            var tokenSaveResult = _sysUserService.SaveToken(new SysTokenEntity()
+            _sysUserService.SaveToken(new SysTokenEntity()
             {
                 UserId = user.UserId,
                 Token = token,
@@ -102,9 +159,67 @@ namespace Wes.Business
                 ExpirationTime = expireTime,
                 Source = "web"
             });
-            SaveLoginLog(login.UserName, "0", "登录成功");
+            SaveLoginLog(user.Account, "0", "登录成功");
             CacheFactory.Cache.SetCache($"{CacheKey.AccessToken}{token}", GetUserInfo(token), expireTime);
             return new LoginData(token);
+        }
+
+        /// <summary>
+        /// 管理员重置用户两步验证（清空绑定与恢复码，该用户下次登录需重新绑定）
+        /// </summary>
+        public ReturnData ResetTwoFactor(long userId)
+        {
+            if (userId <= 0)
+            {
+                return new ReturnData(500, "参数有误，请检查参数！");
+            }
+            var user = _sysUserService.GetById(userId);
+            if (user == null)
+            {
+                return new ReturnData(500, "找不到用户！");
+            }
+            _twoFactorService.ClearBind(userId);
+            CacheFactory.Cache.RemoveCache($"{CacheKey.TwoFactorBindSecret}{userId}");
+            CacheFactory.Cache.RemoveCache($"{CacheKey.TwoFactorEmailCode}{userId}");
+            return new ReturnData(200, $"已重置 {user.UserName} 的两步验证，请该用户重新登录并完成绑定");
+        }
+
+        /// <summary>
+        /// 是否需要进入绑定流程（未绑定且强制开启，或密钥缺失）
+        /// </summary>
+        private static bool BindRequired(SysUserEntity user, TwoFactorConfig config, out string msg)
+        {
+            msg = null;
+            // 两步验证开启后所有用户都必须绑定，不再区分是否强制
+            if (!user.TwoFactorBindTime.HasValue)
+            {
+                msg = "首次登录需绑定两步验证";
+                return true;
+            }
+            // 切换为验证器方式后，原未绑定密钥的用户需重新绑定
+            if (config.UseTotp && string.IsNullOrWhiteSpace(user.TwoFactorSecret))
+            {
+                msg = "两步验证密钥缺失，请重新绑定";
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 邮箱脱敏（w**@example.com）
+        /// </summary>
+        private static string MaskEmail(string email)
+        {
+            if (string.IsNullOrWhiteSpace(email) || !email.Contains('@'))
+            {
+                return email;
+            }
+            var parts = email.Split('@');
+            var name = parts[0];
+            var masked = name.Length <= 2
+                ? (name.Length == 1 ? "*" : name[0] + "*")
+                : name[0] + new string('*', Math.Min(name.Length - 2, 4)) + name[^1];
+            return $"{masked}@{parts[1]}";
         }
 
         //public ResultData<object> Login(string userName, string password)
@@ -218,7 +333,11 @@ namespace Wes.Business
             }
             else
             {
-                user.Password = AESUtils.Encrypt(MD5Utils.Encrypt(user.Password));
+                if (!RsaUtils.TryDecrypt(user.Password, out var newPassword))
+                {
+                    return new ReturnData(500, "密码信息已失效，请刷新页面后重试");
+                }
+                user.Password = AESUtils.Encrypt(MD5Utils.Encrypt(newPassword));
             }
             _sysUserService.Save(user.ToEntityCopy<UserModel, SysUserEntity>());
             // 处理角色保存
@@ -358,7 +477,11 @@ namespace Wes.Business
             {
                 return new ReturnData(500, "找不到用户！");
             }
-            user.Password = AESUtils.Encrypt(MD5Utils.Encrypt(userPwdParam.Password));
+            if (!RsaUtils.TryDecrypt(userPwdParam.Password, out var resetPassword))
+            {
+                return new ReturnData(500, "密码信息已失效，请刷新页面后重试");
+            }
+            user.Password = AESUtils.Encrypt(MD5Utils.Encrypt(resetPassword));
             _sysUserService.Save(user);
             return new ReturnData();
         }
@@ -370,12 +493,17 @@ namespace Wes.Business
             {
                 return new ReturnData(500, "找不到用户！");
             }
-            var oldPwd = AESUtils.Encrypt(MD5Utils.Encrypt(oldPassword));
+            if (!RsaUtils.TryDecrypt(oldPassword, out var oldPwdPlain)
+                || !RsaUtils.TryDecrypt(newPassword, out var newPwdPlain))
+            {
+                return new ReturnData(500, "密码信息已失效，请刷新页面后重试");
+            }
+            var oldPwd = AESUtils.Encrypt(MD5Utils.Encrypt(oldPwdPlain));
             if (user.Password != oldPwd)
             {
                 return new ReturnData(500, "旧密码输入错误！");
             }
-            user.Password = AESUtils.Encrypt(MD5Utils.Encrypt(newPassword));
+            user.Password = AESUtils.Encrypt(MD5Utils.Encrypt(newPwdPlain));
             _sysUserService.Save(user);
             return new ReturnData();
         }

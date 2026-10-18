@@ -31,6 +31,16 @@ namespace Wes.Business
 
         public string GetByConfigKey(string configKey);
 
+        /// <summary>
+        /// 获取两步验证配置（解析失败或未配置时返回关闭状态）
+        /// </summary>
+        public TwoFactorConfig GetTwoFactorConfig();
+
+        /// <summary>
+        /// 获取邮箱集成配置（sys.integration.mail）
+        /// </summary>
+        public MailModel GetMailModel();
+
         #region 调用三方接口
 
         /// <summary>

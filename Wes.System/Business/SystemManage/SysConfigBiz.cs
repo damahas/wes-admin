@@ -3,6 +3,7 @@ using System.Linq;
 using System.Collections.Generic;
 using System.Text;
 using System.Threading.Tasks;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Wes.Entity;
 using Wes.Service;
@@ -74,10 +75,13 @@ namespace Wes.Business
             {
                 return new ReturnData(500, "已存在该参数键名，请勿重复添加！");
             }
+            var isNew = config.ConfigId <= 0;
             if (_sysConfigService.Save(config))
             {
                 CacheFactory.Cache.SetCache($"{CacheKey.Config}{config.ConfigKey}", config.ConfigValue, DateTime.Now.AddHours(8));
-                return new ReturnData();
+                // 新增时把主键回传给前端，否则前端第二次保存仍走新增会被判为重复添加
+                // 用字符串承载雪花 ID，避免 JS Number 精度丢失
+                return isNew ? new ResultData<string>(config.ConfigId.ToString()) : new ReturnData();
             }
             return new ReturnData(500, "保存失败！");
         }
@@ -102,6 +106,59 @@ namespace Wes.Business
             }
             CacheFactory.Cache.SetCache($"{CacheKey.Config}{configKey}", config.ConfigValue, DateTime.Now.AddHours(8));
             return config.ConfigValue;
+        }
+
+        /// <summary>
+        /// 获取两步验证配置（未配置或解析异常时一律返回关闭，避免配置错误导致无法登录）
+        /// </summary>
+        public TwoFactorConfig GetTwoFactorConfig()
+        {
+            var json = GetByConfigKey(TwoFactorKey.ConfigKey);
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                return new TwoFactorConfig { Enabled = false };
+            }
+            try
+            {
+                var config = JsonConvert.DeserializeObject<TwoFactorConfig>(json);
+                if (config == null)
+                {
+                    return new TwoFactorConfig { Enabled = false };
+                }
+                if (string.IsNullOrWhiteSpace(config.Mode))
+                {
+                    config.Mode = "email";
+                }
+                if (string.IsNullOrWhiteSpace(config.Issuer))
+                {
+                    config.Issuer = "WesAdmin";
+                }
+                return config;
+            }
+            catch
+            {
+                return new TwoFactorConfig { Enabled = false };
+            }
+        }
+
+        /// <summary>
+        /// 获取邮箱集成配置（sys.integration.mail）
+        /// </summary>
+        public MailModel GetMailModel()
+        {
+            var json = GetByConfigKey("sys.integration.mail");
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                return null;
+            }
+            try
+            {
+                return JsonConvert.DeserializeObject<MailModel>(json);
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         public ReturnData Refresh()

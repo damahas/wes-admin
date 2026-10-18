@@ -43,7 +43,7 @@ export function delUser(userId) {
   })
 }
 
-// 用户密码重置
+// 用户密码重置（password 为 RSA 加密后的密文）
 export function resetUserPwd(userId, password) {
   const data = {
     userId,
@@ -86,7 +86,7 @@ export function updateUserProfile(data) {
   })
 }
 
-// 用户密码重置
+// 修改当前用户密码（密码经 RSA 加密，走 body 传输）
 export function updateUserPwd(oldPassword, newPassword) {
   const data = {
     oldPassword,
@@ -95,7 +95,7 @@ export function updateUserPwd(oldPassword, newPassword) {
   return request({
     url: '/system/user/profile/updatePwd',
     method: 'put',
-    params: data
+    data: data
   })
 }
 
@@ -114,6 +114,48 @@ export function getAuthRole(userId) {
   return request({
     url: '/system/user/authRole/' + userId,
     method: 'get'
+  })
+}
+
+// 查询当前用户两步验证状态
+export function getTwoFactorStatus() {
+  return request({
+    url: '/system/user/2fa/status',
+    method: 'get'
+  })
+}
+
+// 两步验证绑定准备（方式由系统参数配置决定）
+export function prepareTwoFactor() {
+  return request({
+    url: '/system/user/2fa/prepare',
+    method: 'get'
+  })
+}
+
+// 确认绑定两步验证
+export function confirmTwoFactor(data) {
+  return request({
+    url: '/system/user/2fa/bind',
+    method: 'post',
+    data: data
+  })
+}
+
+// 解绑两步验证
+export function unbindTwoFactor(data) {
+  return request({
+    url: '/system/user/2fa/unbind',
+    method: 'post',
+    data: data
+  })
+}
+
+// 管理员重置用户两步验证
+export function resetTwoFactor(userId) {
+  return request({
+    url: '/system/user/2fa/reset/' + userId,
+    method: 'put'
   })
 }
 

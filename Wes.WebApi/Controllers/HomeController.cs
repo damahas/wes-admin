@@ -2,7 +2,6 @@ using Wes.Business;
 using Wes.Utils;
 using Wes.Utils.Cache;
 using Wes.Utils.Model;
-using Wes.Utils.Security;
 using Microsoft.AspNetCore.Mvc;
 using Wes.ViewModel.SystemManage;
 using Microsoft.AspNetCore.Authorization;
@@ -97,6 +96,18 @@ namespace Wes.WebApi.Controllers
         }
 
         /// <summary>
+        /// 两步验证开关与方式（登录页据此展示第二步界面）
+        /// </summary>
+        /// <returns></returns>
+        [HttpGet]
+        [Route("isTwoFactorOn")]
+        [AllowAnonymous]
+        public ReturnData IsTwoFactorOn()
+        {
+            return new ResultData<TwoFactorConfig>(_sysConfigBiz.GetTwoFactorConfig());
+        }
+
+        /// <summary>
         /// 获取用户信息接口
         /// </summary>
         /// <returns></returns>
@@ -129,13 +140,6 @@ namespace Wes.WebApi.Controllers
         public ReturnData Logout()
         {
             return _sysUserBiz.Logout(GlobalContext.Token.Value);
-        }
-
-        [HttpGet]
-        [Route("token")]
-        public string token(string p)
-        {
-            return AESUtils.Encrypt(MD5Utils.Encrypt(p));
         }
 
         [HttpGet]

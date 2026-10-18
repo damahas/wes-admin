@@ -157,6 +157,19 @@ namespace Wes.Utils
         public const string CodeRule = "code_";
         public const string DeviceId = "deviceId";
         public const string I18n = "i18n_";
+
+        #region 两步验证
+
+        /// <summary>两步验证邮箱验证码</summary>
+        public const string TwoFactorEmailCode = "2fa_mail_";
+
+        /// <summary>绑定过程中暂存的 TOTP 密钥</summary>
+        public const string TwoFactorBindSecret = "2fa_bind_";
+
+        /// <summary>已消费的两步验证票据（防重复兑换正式 token）</summary>
+        public const string TwoFactorTicket = "2fa_ticket_";
+
+        #endregion
     }
 
     /// <summary>

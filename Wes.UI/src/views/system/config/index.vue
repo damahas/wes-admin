@@ -67,6 +67,18 @@
                   <label class="config-card__label">{{ t(field.label) }}</label>
                   <div class="config-card__input">
                     <el-switch v-if="field.type === 'switch'" v-model="item._fields[field.key]" @change="scheduleSave(item, 300)" />
+                    <el-select
+                      v-else-if="field.type === 'select'"
+                      v-model="item._fields[field.key]"
+                      @change="scheduleSave(item, 300)"
+                    >
+                      <el-option
+                        v-for="opt in field.options"
+                        :key="opt.value"
+                        :label="t(opt.label)"
+                        :value="opt.value"
+                      />
+                    </el-select>
                     <template v-else-if="field.button">
                       <el-input
                         v-model="item._fields[field.key]"
@@ -190,6 +202,17 @@ const TEMPLATES = {
       { label: "config.field.captcha", key: "enabled", type: "switch", defaultValue: false },
     ]},
   },
+  "sys.login.twoFactor": {
+    configNameKey: "config.templateNames.twoFactor", configType: "Y", _span: 1,
+    schema: { fields: [
+      { label: "config.field.enabled", key: "enabled", type: "switch", defaultValue: false },
+      { label: "config.field.twoFactorMode", key: "mode", type: "select", defaultValue: "email", options: [
+        { value: "email", label: "config.field.twoFactorModeEmail" },
+        { value: "totp", label: "config.field.twoFactorModeTotp" },
+      ]},
+      { label: "config.field.issuer", key: "issuer", type: "input", defaultValue: "WesAdmin" },
+    ]},
+  },
 };
 
 // ==================== 同步按钮 action → message key 映射 ====================
@@ -308,13 +331,16 @@ function scheduleSave(item, delay) {
 
 function doSave(item) {
   if (!item._dirty) return;
+  // 键名尚未填写时不落库，避免写入空键名脏数据
+  if (!item.configKey) return;
   item._saving = true;
   item._saved = false;
   const cv = item._schema ? serializeFields(item._schema, item._fields) : (item.configValue || "");
   const p = { configId: item.configId, configKey: item.configKey, configName: item.configName, configType: item.configType, configValue: cv, remark: item.remark };
   const api = item.configId ? updateConfig(p) : addConfig(p);
   api.then((res) => {
-    if (!item.configId && res?.data?.configId) item.configId = res.data.configId;
+    // 新增接口回传主键，回填后后续编辑走更新接口
+    if (!item.configId) item.configId = res?.data;
     item._saving = false;
     item._saved = true;
     item._dirty = false;

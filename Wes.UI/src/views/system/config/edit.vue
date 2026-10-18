@@ -70,6 +70,7 @@ const configKeys = [
   { value: "sys.integration.feishu", label: "飞书集成" },
   { value: "sys.integration.mail", label: "邮箱集成" },
   { value: "sys.login.isCaptchaOn", label: "登录验证码开关" },
+  { value: "sys.login.twoFactor", label: "两步验证" },
   { value: "sys.subSystem", label: "子系统管理" },
 ];
 
@@ -227,6 +228,22 @@ const configSchema = {
   "sys.login.isCaptchaOn": {
     fields: [
       { label: "是否启用验证码", key: "enabled", type: "switch", defaultValue: false },
+    ],
+  },
+  "sys.login.twoFactor": {
+    fields: [
+      { label: "是否启用两步验证", key: "enabled", type: "switch", defaultValue: false },
+      {
+        label: "验证方式",
+        key: "mode",
+        type: "select",
+        defaultValue: "email",
+        options: [
+          { value: "email", label: "邮箱验证码" },
+          { value: "totp", label: "验证器 App" },
+        ],
+      },
+      { label: "发行方名称（验证器显示）", key: "issuer", type: "input", defaultValue: "WesAdmin" },
     ],
   },
   "sys.subSystem": {

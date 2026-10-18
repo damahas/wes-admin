@@ -48,6 +48,19 @@
           v-model="modelValue[field.key]"
           @change="handleChange"
         />
+        <el-select
+          v-else-if="field.type === 'select'"
+          v-model="modelValue[field.key]"
+          style="width: 100%"
+          @change="handleChange"
+        >
+          <el-option
+            v-for="opt in field.options"
+            :key="opt.value"
+            :label="opt.label"
+            :value="opt.value"
+          />
+        </el-select>
         <span v-else-if="field.button" style="display: flex; width: 100%">
           <el-input
             v-model="modelValue[field.key]"

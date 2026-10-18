@@ -12,7 +12,7 @@ namespace Wes.Entity
     /// <summary>
     /// 用户信息
     /// </summary>
-    [SugarTable("sys_user", "用户信息", IsDisabledUpdateAll = true)]
+    [SugarTable("sys_user", "用户信息")]
     public class SysUserEntity
     {
         /// <summary>
@@ -147,6 +147,25 @@ namespace Wes.Entity
         /// <summary>
         [SugarColumn(ColumnName = "update_time", IsNullable = true, ColumnDescription = "更新时间")]
         public DateTime? UpdateTime { get; set; }
+
+        /// <summary>
+        /// 两步验证密钥（验证器动态码方式使用，AES 加密存储）
+        /// </summary>
+        [SugarColumn(ColumnName = "two_factor_secret", IsNullable = true, Length = 500, ColumnDescription = "两步验证密钥（AES加密存储）")]
+        [JsonIgnoreAttribute]
+        public string TwoFactorSecret { get; set; }
+
+        /// <summary>
+        /// 两步验证上次校验通过的时间片（防重放）
+        /// </summary>
+        [SugarColumn(ColumnName = "two_factor_last_step", IsNullable = true, DefaultValue = "0", ColumnDescription = "两步验证上次校验通过的时间片")]
+        public long? TwoFactorLastStep { get; set; }
+
+        /// <summary>
+        /// 两步验证绑定时间
+        /// </summary>
+        [SugarColumn(ColumnName = "two_factor_bind_time", IsNullable = true, ColumnDescription = "两步验证绑定时间")]
+        public DateTime? TwoFactorBindTime { get; set; }
 
         /// <summary>
         /// 备注

@@ -123,4 +123,34 @@ namespace Wes.Utils.Model
             this.User = userInfo;
         }
     }
+
+    /// <summary>
+    /// 两步验证第一阶段结果
+    /// </summary>
+    public class TwoFactorLoginData : ReturnData
+    {
+        /// <summary>两步验证中间票据（已通过第一因素，尚不能访问业务接口）</summary>
+        public string ChallengeToken { get; set; }
+
+        /// <summary>正式 token（未完成两步验证时为空）</summary>
+        public string Token { get; set; }
+
+        /// <summary>下一步动作：verify=输入验证码 bind=尚未绑定需先绑定</summary>
+        public string Action { get; set; }
+
+        /// <summary>验证方式：email / totp，both 时由用户选择</summary>
+        public string Mode { get; set; }
+
+        /// <summary>邮箱验证码发送目标（脱敏）</summary>
+        public string Email { get; set; }
+
+        /// <summary>绑定 TOTP 时的密钥（仅绑定流程返回一次）</summary>
+        public string Secret { get; set; }
+
+        /// <summary>绑定 TOTP 时的扫码地址</summary>
+        public string OtpauthUri { get; set; }
+
+        public TwoFactorLoginData(long code, string msg) : base(code, msg)
+        { }
+    }
 }

@@ -22,6 +22,7 @@ import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import { useI18n } from "vue-i18n";
 import { updateUserPwd } from "@/api/system/user";
+import { encryptPassword } from "@/utils/rsa";
 
 const { t } = useI18n();
 const router = useRouter();
@@ -52,7 +53,7 @@ const rules = ref({
 function submit() {
   pwdRef.value?.validate(valid => {
     if (valid) {
-      updateUserPwd(user.oldPassword, user.newPassword).then(() => {
+      updateUserPwd(encryptPassword(user.oldPassword), encryptPassword(user.newPassword)).then(() => {
         ElMessage.success(t("common.editSuccess"));
       });
     }

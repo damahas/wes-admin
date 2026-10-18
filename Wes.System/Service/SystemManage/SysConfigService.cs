@@ -91,7 +91,14 @@ namespace Wes.Service
             config.IsDel = 0;
             config.CreateTime = DateTime.Now;
             config.CreateBy = GlobalContext.CurrentUser.Account;
-            return InsertReturnSnowflakeId(config) > 0;
+            var newId = InsertReturnSnowflakeId(config);
+            if (newId > 0)
+            {
+                // 回写主键，供上层把新 ID 返回给前端（前端据此转为更新模式）
+                config.ConfigId = newId;
+                return true;
+            }
+            return false;
         }
 
         public void UpdateSort(List<long> configIds)

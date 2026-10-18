@@ -205,6 +205,12 @@
                       >
                         <el-icon><Files /></el-icon>{{ t('user.assignRole') }}
                       </el-dropdown-item>
+                      <el-dropdown-item
+                        @click="handleResetTwoFactor(scope.row)"
+                        v-hasPermi="['system:user:reset2fa']"
+                      >
+                        <el-icon><Key /></el-icon>{{ t('user.reset2fa') }}
+                      </el-dropdown-item>
                     </el-dropdown-menu>
                   </template>
                 </el-dropdown>
@@ -362,11 +368,12 @@
 
 <script setup name="User">
 import { ElMessage, ElMessageBox } from "element-plus";
-import { ArrowDown, Unlock, Files } from "@element-plus/icons-vue";
+import { ArrowDown, Unlock, Files, Key } from "@element-plus/icons-vue";
 import { useRouter } from "vue-router";
 import { ref, reactive, toRefs, watch, inject, unref } from "vue";
 import { useI18n } from "vue-i18n";
 import { download, getDict, addDateRange } from "@/utils";
+import { encryptPassword } from "@/utils/rsa";
 
 const { t } = useI18n();
 import QueryForm from "@/components/QueryForm/index.vue";
@@ -380,6 +387,7 @@ import {
   updateUser,
   addUser,
   deptTreeSelect,
+  resetTwoFactor,
 } from "@/api/system/user";
 
 const router = useRouter();
@@ -649,8 +657,28 @@ function handleResetPwd(row) {
     },
   })
     .then(({ value }) => {
-      resetUserPwd(row.userId, value).then(() => {
+      resetUserPwd(row.userId, encryptPassword(value)).then(() => {
         ElMessage.success(t('user.pwdResetSuccess') + value);
+      });
+    })
+    .catch(() => {});
+}
+
+/** 重置两步验证 */
+function handleResetTwoFactor(row) {
+  ElMessageBox.confirm(
+    t('user.confirm.reset2fa', { name: row.userName }),
+    t('common.confirmTitle'),
+    {
+      confirmButtonText: t('common.confirm'),
+      cancelButtonText: t('common.cancel'),
+      type: "warning",
+    }
+  )
+    .then(() => {
+      resetTwoFactor(row.userId).then((res) => {
+        ElMessage.success(res?.msg || t('user.message.reset2faSuccess'));
+        getList();
       });
     })
     .catch(() => {});
@@ -739,7 +767,8 @@ function submitForm() {
           getList();
         });
       } else {
-        addUser(form.value).then(() => {
+        // 新增时初始密码经 RSA 加密传输
+        addUser({ ...form.value, password: encryptPassword(form.value.password) }).then(() => {
           ElMessage.success(t('common.addSuccess'));
           open.value = false;
           getList();

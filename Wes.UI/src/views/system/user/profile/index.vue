@@ -55,6 +55,9 @@
                   <el-tab-pane :label="t('user.modifyPwd')" name="resetPwd">
                      <resetPwd />
                   </el-tab-pane>
+                  <el-tab-pane :label="t('user.twoFactorTab')" name="twoFactor">
+                     <twoFactor />
+                  </el-tab-pane>
                </el-tabs>
             </el-card>
          </el-col>
@@ -67,6 +70,7 @@ import { useI18n } from 'vue-i18n'
 import userAvatar from "./userAvatar";
 import userInfo from "./userInfo";
 import resetPwd from "./resetPwd";
+import twoFactor from "./twoFactor";
 import { getUserProfile } from "@/api/system/user";
 
 const { t } = useI18n()

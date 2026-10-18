@@ -183,7 +183,15 @@ namespace Wes.Service
             {
                 user.UpdateTime = DateTime.Now;
                 user.UpdateBy = GlobalContext.CurrentUser.Account;
-                return Update(user);
+                // 两步验证字段由专门接口维护，避免被用户表单覆盖清空导致用户被解绑
+                return Context.Updateable(user)
+                    .IgnoreColumns(p => new
+                    {
+                        p.TwoFactorSecret,
+                        p.TwoFactorLastStep,
+                        p.TwoFactorBindTime
+                    })
+                    .ExecuteCommand() > 0;
             }
             user.IsDel = 0;
             user.CreateTime = DateTime.Now;
