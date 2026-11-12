@@ -418,6 +418,12 @@ function getDataList() {
   });
 }
 
+/** 标签页重新激活时由布局回调（是否刷新由页面决定） */
+function tabRefresh() {
+  getTypeList();
+  getDataList();
+}
+
 /** 搜索 */
 function handleDataQuery() {
   dataQueryParams.value.pageNum = 1;

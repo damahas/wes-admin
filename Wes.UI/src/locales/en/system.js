@@ -95,6 +95,7 @@ export default {
     success: 'Verification successful'
   },
   menu: { home: 'Home' },
+  tagsView: { refresh: 'Refresh', close: 'Close', closeOthers: 'Close Others', closeAll: 'Close All', more: 'All Tabs' },
   login: {
     login: 'Login',
     username: 'Username',

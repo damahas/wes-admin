@@ -374,6 +374,12 @@ function getOperList() {
     });
 }
 
+/** 标签页重新激活时由布局回调（是否刷新由页面决定） */
+function tabRefresh() {
+  getLoginList();
+  getOperList();
+}
+
 function handleOperQuery() {
   operParams.pageNum = 1;
   getOperList();

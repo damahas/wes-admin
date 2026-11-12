@@ -552,6 +552,11 @@ function getList() {
   );
 }
 
+/** 标签页重新激活时由布局回调（是否刷新由页面决定） */
+function tabRefresh() {
+  getList();
+}
+
 /** 节点单击事件 */
 function handleNodeClick(data) {
   queryParams.value.params.deptId = data.id;

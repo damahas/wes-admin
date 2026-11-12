@@ -226,6 +226,11 @@ function getList() {
   });
 }
 
+/** 标签页重新激活时由布局回调：刷新列表数据（保留查询条件与页码） */
+function tabRefresh() {
+  getList();
+}
+
 /** 取消按钮 */
 function cancel() {
   open.value = false;

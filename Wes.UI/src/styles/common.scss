@@ -704,6 +704,19 @@ html.dark .el-menu--popup {
   outline: unset;
 }
 
+/* Tooltip 跟随主题：默认黑底与主题风格不搭，改用卡片底色 + 边框，明暗主题通过 CSS 变量自动适配 */
+.el-popper.is-dark {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-card);
+}
+
+.el-popper.is-dark .el-popper__arrow::before {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+}
+
 /* ========== 布局辅助 ========== */
 .split-panel {
   display: flex;

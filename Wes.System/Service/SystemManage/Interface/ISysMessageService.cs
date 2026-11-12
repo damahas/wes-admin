@@ -21,5 +21,10 @@ namespace Wes.Service
         public bool ReadAll();
 
         public bool Read(List<long> ids);
+
+        /// <summary>
+        /// 当前用户未读消息数
+        /// </summary>
+        public int CountUnread();
     }
 }

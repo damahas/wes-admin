@@ -104,5 +104,12 @@ namespace Wes.Service
             return Context.Updateable<SysMessageEntity>().SetColumns(p => p.IsRead == 1)
                 .Where(p => ids.Contains(p.MessageId) && p.UserId == GlobalContext.CurrentUser.UserId).ExecuteCommand() > 0;
         }
+
+        public int CountUnread()
+        {
+            return Context.Queryable<SysMessageEntity>()
+                .Where(p => p.IsDel == 0 && p.UserId == GlobalContext.CurrentUser.UserId && p.IsRead == 0)
+                .Count();
+        }
     }
 }

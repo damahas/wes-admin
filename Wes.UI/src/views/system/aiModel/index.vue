@@ -374,6 +374,11 @@ function getList() {
     });
 }
 
+/** 标签页重新激活时由布局回调（是否刷新由页面决定） */
+function tabRefresh() {
+  getList();
+}
+
 /** 能力字典 */
 function getCapabilities() {
   getAiCapabilities().then((res) => {

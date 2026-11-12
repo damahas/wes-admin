@@ -95,6 +95,7 @@ export default {
     success: '验证成功'
   },
   menu: { home: '首页' },
+  tagsView: { refresh: '刷新页面', close: '关闭', closeOthers: '关闭其他', closeAll: '关闭全部', more: '全部标签' },
   login: {
     login: '登录',
     username: '用户名',

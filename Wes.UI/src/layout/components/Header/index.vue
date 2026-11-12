@@ -6,6 +6,7 @@
       </div>
       <span class="header-title">WES管理系统</span>
     </div>
+    <TagsView class="header-tags" />
     <div class="header-right">
       <span class="header-icon-btn ai-trigger" @click="openAi" :title="t('ai.title')">
         <span class="ai-trigger__text">AI</span>
@@ -66,6 +67,7 @@ import { useStore } from "vuex";
 import { useI18n } from "vue-i18n";
 import { ArrowDown } from "@element-plus/icons-vue";
 import Message from "@/layout/components/Message";
+import TagsView from "@/layout/components/TagsView/index.vue";
 
 const router = useRouter();
 const store = useStore();
@@ -114,6 +116,14 @@ const handleCommand = (command) => {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-shrink: 0;
+}
+
+/* 顶栏中间的标签页区域 */
+.header-tags {
+  flex: 1;
+  min-width: 0;
+  margin: 0 16px;
 }
 
 .header-logo {

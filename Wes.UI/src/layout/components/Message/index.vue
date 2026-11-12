@@ -10,9 +10,16 @@
       v-model:visible="popoverVisible"
     >
       <template #reference>
-        <div class="message-trigger" @click="handleMessageClick">
-          <i class="fa fa-bell"></i>
-        </div>
+        <el-badge
+          :value="unreadCount"
+          :max="99"
+          :hidden="unreadCount === 0"
+          class="message-badge"
+        >
+          <div class="message-trigger" @click="handleMessageClick">
+            <i class="fa fa-bell"></i>
+          </div>
+        </el-badge>
       </template>
 
       <div class="message-content">
@@ -162,13 +169,14 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from "vue";
+import { ref, onMounted, onBeforeUnmount } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import { useI18n } from "vue-i18n";
 import { getDict } from "@/utils";
 import {
   listMessage,
+  getUnreadCount,
   readMessage,
   readAllMessage,
   readMessages,
@@ -184,6 +192,29 @@ const router = useRouter();
 const { sys_message_type } = getDict("sys_message_type");
 const messageDialogRef = ref(null);
 const popoverVisible = ref(false);
+
+// 未读消息数（铃铛角标），定时轮询刷新
+const UNREAD_POLL_INTERVAL = 30000;
+let unreadTimer = null;
+const unreadCount = ref(0);
+
+const fetchUnreadCount = () => {
+  getUnreadCount()
+    .then((res) => {
+      unreadCount.value = res.data || 0;
+    })
+    .catch(() => {});
+};
+
+const startUnreadPolling = () => {
+  fetchUnreadCount();
+  unreadTimer = setInterval(() => {
+    // 页面不可见时跳过请求，切回时下一轮自动刷新
+    if (!document.hidden) {
+      fetchUnreadCount();
+    }
+  }, UNREAD_POLL_INTERVAL);
+};
 
 const queryParams = ref({
   pageNum: 1,
@@ -301,6 +332,7 @@ const markAllRead = () => {
   readAllMessage().then(() => {
     ElMessage.success(t("message.allMarkedAsRead"));
     getList();
+    fetchUnreadCount();
   });
 };
 
@@ -312,6 +344,7 @@ const markRead = () => {
   }
   readMessages(selected.map((p) => p.messageId)).then(() => {
     getList();
+    fetchUnreadCount();
     ElMessage.success(t("message.markedAsRead"));
   });
 };
@@ -324,6 +357,7 @@ const deleteSelected = () => {
   }
   delMessage(selected.map((p) => p.messageId).join(",")).then(() => {
     getList();
+    fetchUnreadCount();
     ElMessage.success(t("message.deleted"));
   });
 };
@@ -339,7 +373,9 @@ const handleScroll = (e) => {
 };
 
 const handleClick = (row) => {
-  readMessage(row.messageId);
+  if (!row.isRead) {
+    readMessage(row.messageId).then(fetchUnreadCount);
+  }
   row.isRead = 1;
   if (row.openType === "dialog") {
     messageDialogRef.value.showDialog(row.messageId);
@@ -360,6 +396,14 @@ const handleClick = (row) => {
 
 onMounted(() => {
   getList();
+  startUnreadPolling();
+});
+
+onBeforeUnmount(() => {
+  if (unreadTimer) {
+    clearInterval(unreadTimer);
+    unreadTimer = null;
+  }
 });
 </script>
 

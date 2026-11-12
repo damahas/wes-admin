@@ -88,6 +88,11 @@ function getUser() {
     state.roleGroup = response.roleGroup;
     state.postGroup = response.postGroup;
   });
+}
+
+/** 标签页重新激活时由布局回调（是否刷新由页面决定） */
+function tabRefresh() {
+  getUser();
 };
 
 getUser();

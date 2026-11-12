@@ -1,5 +1,13 @@
 import request from '@/utils/request'
 
+// 当前用户未读消息数（铃铛角标）
+export function getUnreadCount() {
+    return request({
+        url: '/system/message/unread',
+        method: 'get',
+    })
+}
+
 // 查询消息列表
 export function getMessage(id) {
     return request({

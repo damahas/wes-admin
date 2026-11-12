@@ -304,6 +304,11 @@ function loadConfigs() {
   }).finally(() => { loading.value = false; });
 }
 
+/** 标签页重新激活时由布局回调（是否刷新由页面决定） */
+function tabRefresh() {
+  loadConfigs();
+}
+
 // ==================== 拖拽排序 ====================
 function initSortable() {
   if (sortableInstance) sortableInstance.destroy();

@@ -5,6 +5,7 @@
         :default-active="activeMenu"
         :collapse="isCollapse"
         :collapse-transition="false"
+        unique-opened
         router
         background-color="transparent"
         text-color="var(--text-primary)"

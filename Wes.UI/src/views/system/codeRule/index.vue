@@ -454,6 +454,11 @@ function getList() {
     loading.value = false;
   });
 }
+
+/** 标签页重新激活时由布局回调（是否刷新由页面决定） */
+function tabRefresh() {
+  getList();
+}
 // 取消按钮
 function cancel() {
   open.value = false;

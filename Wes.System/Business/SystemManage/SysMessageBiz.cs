@@ -91,5 +91,10 @@ namespace Wes.Business
             _sysMessageService.Read(ids);
             return new ReturnData();
         }
+
+        public ResultData<int> GetUnreadCount()
+        {
+            return new ResultData<int>(_sysMessageService.CountUnread());
+        }
     }
 }

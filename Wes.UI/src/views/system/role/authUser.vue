@@ -173,6 +173,11 @@ function getList() {
   });
 }
 
+/** 标签页重新激活时由布局回调（是否刷新由页面决定） */
+function tabRefresh() {
+  getList();
+}
+
 /** 返回按钮 */
 function handleClose() {
   router.push("/system/role");

@@ -23,5 +23,10 @@ namespace Wes.Business
         public ReturnData Read(long id);
 
         public ReturnData Read(List<long> ids);
+
+        /// <summary>
+        /// 当前用户未读消息数
+        /// </summary>
+        public ResultData<int> GetUnreadCount();
     }
 }

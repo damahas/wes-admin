@@ -124,6 +124,11 @@ function getList() {
   });
 }
 
+/** 标签页重新激活时由布局回调（是否刷新由页面决定） */
+function tabRefresh() {
+  getList();
+}
+
 /** 搜索 */
 function handleQuery() {
   queryParams.value.pageNum = 1;
